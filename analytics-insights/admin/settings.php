@@ -12,15 +12,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit();
 }
 
-use Deconf\AIWP\Google\Service\Exception as GoogleServiceException;
-
 final class AIWP_Settings {
 
 	private static function update_options( $who ) {
 		$aiwp = AIWP();
 		$network_settings = false;
 		$options = $aiwp->config->options; // Get current options
-		if ( isset( $_POST['options']['aiwp_hidden'] ) && isset( $_POST['options'] ) && is_array( $_POST['options'] ) && ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) && 'Reset' != $who ) {
+		$is_secondary_action = ( isset( $_POST['Clear'] ) || isset( $_POST['Reset'] ) || isset( $_POST['Reset_Err'] ) || isset( $_POST['Refresh'] ) || isset( $_POST['Hide'] ) );
+		if ( ! $is_secondary_action && isset( $_POST['options']['aiwp_hidden'] ) && isset( $_POST['options'] ) && is_array( $_POST['options'] ) && ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) && 'Reset' != $who ) {
 			$raw_posted = wp_unslash( $_POST['options'] );
 			$allowed_map = array(
 				'tracking' => array(
@@ -54,8 +53,19 @@ final class AIWP_Settings {
 					'network_webstream', 'superadmin_tracking',
 				),
 			);
+			if ( 'general' === $who && ! empty( $options['network_mode'] ) ) {
+				$allowed_map['general'] = array( 'theme_color' );
+			}
 			$allowed_keys = isset( $allowed_map[ $who ] ) ? $allowed_map[ $who ] : array();
+			if ( ! empty( $options['token'] ) ) {
+				$allowed_keys = array_values( array_diff( $allowed_keys, array( 'user_api', 'client_id', 'client_secret' ) ) );
+			}
 			$filtered_input = array_intersect_key( $raw_posted, array_flip( $allowed_keys ) );
+			foreach ( array( 'client_secret', 'maps_api_key' ) as $secret_field ) {
+				if ( isset( $filtered_input[ $secret_field ] ) && '************' === trim( (string) $filtered_input[ $secret_field ] ) ) {
+					unset( $filtered_input[ $secret_field ] );
+				}
+			}
 			if ( isset( $filtered_input['network_webstream'] ) && is_array( $filtered_input['network_webstream'] ) ) {
 				$clean_nw = array();
 				foreach ( $filtered_input['network_webstream'] as $bid => $stream_val ) {
@@ -102,12 +112,18 @@ final class AIWP_Settings {
 					$new_options['access_front'][] = 'administrator';
 				}
 			} elseif ( 'general' == $who ) {
-				$options['user_api'] = 0;
-				if ( isset( $new_options['webstream_jail'] ) && ! AIWP_Tools::get_selected_profile( $options['ga4_webstreams_list'], $new_options['webstream_jail'] ) ) {
-					unset( $new_options['webstream_jail'] );
+				if ( empty( $options['network_mode'] ) ) {
+					if ( empty( $options['token'] ) ) {
+						$options['user_api'] = 0;
+					}
+					if ( isset( $new_options['webstream_jail'] ) && ! AIWP_Tools::get_selected_profile( $options['ga4_webstreams_list'], $new_options['webstream_jail'] ) ) {
+						unset( $new_options['webstream_jail'] );
+					}
 				}
 			} elseif ( 'network' == $who ) {
-				$options['user_api'] = 0;
+				if ( empty( $options['token'] ) ) {
+					$options['user_api'] = 0;
+				}
 				$options['network_mode'] = 0;
 				$options['superadmin_tracking'] = 0;
 				$network_settings = true;
@@ -120,67 +136,182 @@ final class AIWP_Settings {
 	}
 
 	private static function navigation_tabs( $tabs ) {
-		echo '<h2 class="nav-tab-wrapper">';
+		echo '<h2 class="nav-tab-wrapper aiwp-tabs">';
 		foreach ( $tabs as $tab => $name ) {
-			echo "<a class='nav-tab' id='tab-".esc_attr( $tab )."' href='#top#aiwp-".esc_attr( $tab )."'>". esc_html( $name ) ."</a>";
+			echo "<a class='nav-tab' id='tab-" . esc_attr( $tab ) . "' href='#top#aiwp-" . esc_attr( $tab ) . "'>" . esc_html( $name ) . "</a>";
 		}
 		echo '</h2>';
 	}
 
-	private static function html_form_begin( $text, $action, $message ) {
+	private static function html_stream_details( $webstream_info ) {
+		if ( ! is_array( $webstream_info ) || empty( $webstream_info ) ) {
+			return;
+		}
+		$s_name = isset( $webstream_info[0] ) ? $webstream_info[0] : '';
+		$s_id   = isset( $webstream_info[1] ) ? $webstream_info[1] : '';
+		$s_url  = isset( $webstream_info[2] ) ? $webstream_info[2] : '';
+		$s_mid  = isset( $webstream_info[3] ) ? $webstream_info[3] : '';
+		$s_tz   = isset( $webstream_info[5] ) ? $webstream_info[5] : '';
 		?>
-<form name="aiwp_form" method="post" action="<?php echo esc_url( $action ); ?>">
-	<div class="wrap">
-			<?php echo "<h2>" . esc_html( $text ) . "</h2>"; ?>
-	  <?php if (isset($message)) echo wp_kses( $message, array( 'div' => array( 'class' => array(), 'id' => array() ), 'p' => array(), 'a' => array( 'href' => array() ) ) ); ?>
-	  <hr>
+		<div class="aiwp-stream-card">
+			<div class="aiwp-stream-item">
+				<span class="aiwp-stream-label"><?php esc_html_e( 'Stream Name:', 'analytics-insights' ); ?></span>
+				<span class="aiwp-stream-value"><?php echo esc_html( $s_name ); ?></span>
+			</div>
+			<div class="aiwp-stream-item">
+				<span class="aiwp-stream-label"><?php esc_html_e( 'Measurement ID:', 'analytics-insights' ); ?></span>
+				<span class="aiwp-measurement-badge"><?php echo esc_html( $s_mid ); ?></span>
+			</div>
+			<div class="aiwp-stream-item">
+				<span class="aiwp-stream-label"><?php esc_html_e( 'Stream URL:', 'analytics-insights' ); ?></span>
+				<span class="aiwp-stream-value"><?php echo esc_html( $s_url ); ?></span>
+			</div>
+			<div class="aiwp-stream-item">
+				<span class="aiwp-stream-label"><?php esc_html_e( 'Time Zone:', 'analytics-insights' ); ?></span>
+				<span class="aiwp-stream-value"><?php echo esc_html( $s_tz ); ?></span>
+			</div>
+			<div class="aiwp-stream-item is-full">
+				<span class="aiwp-stream-label"><?php esc_html_e( 'Stream ID:', 'analytics-insights' ); ?></span>
+				<span class="aiwp-stream-value"><?php echo esc_html( $s_id ); ?></span>
+			</div>
+		</div>
+		<?php
+	}
+
+	private static function html_role_chips( $field_name, $selected_roles, $lock_admin = false ) {
+		$wp_roles = new WP_Roles();
+		$selected_roles = is_array( $selected_roles ) ? $selected_roles : array();
+		echo '<div class="aiwp-roles-grid">';
+		foreach ( $wp_roles->role_names as $role => $name ) {
+			if ( 'subscriber' !== $role ) {
+				$is_admin_locked = ( $lock_admin && 'administrator' === $role );
+				$is_checked      = ( in_array( $role, $selected_roles, true ) || $is_admin_locked );
+				$chip_classes    = 'aiwp-role-chip' . ( $is_checked ? ' is-checked' : '' ) . ( $is_admin_locked ? ' is-disabled' : '' );
+				?>
+				<label class="<?php echo esc_attr( $chip_classes ); ?>">
+					<input type="checkbox" name="<?php echo esc_attr( $field_name ); ?>[]" value="<?php echo esc_attr( $role ); ?>" <?php checked( $is_checked, true ); ?> <?php disabled( $is_admin_locked, true ); ?> />
+					<span><?php echo esc_html( $name ); ?></span>
+				</label>
+				<?php
+			}
+		}
+		echo '</div>';
+	}
+
+	private static function html_form_begin( $text, $action, $message ) {
+		$aiwp = AIWP();
+		$is_connected = ! empty( $aiwp->config->options['token'] );
+		$mid_badge = '';
+		if ( $is_connected && ! empty( $aiwp->config->options['webstream_jail'] ) && ! empty( $aiwp->config->options['ga4_webstreams_list'] ) ) {
+			$ws = AIWP_Tools::get_selected_profile( $aiwp->config->options['ga4_webstreams_list'], $aiwp->config->options['webstream_jail'] );
+			if ( isset( $ws[3] ) && $ws[3] ) {
+				$mid_badge = ' • ' . $ws[3];
+			}
+		}
+		?>
+<div class="wrap aiwp-settings-wrap">
+	<h1 class="screen-reader-text"><?php echo esc_html( $text ); ?></h1>
+	<hr class="wp-header-end">
+
+	<div class="aiwp-topbar">
+		<div class="aiwp-topbar-brand">
+			<div class="aiwp-brand-logo" aria-hidden="true">
+				<svg viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+					<path fill-rule="evenodd" clip-rule="evenodd" fill="#404040" d="M12.00,231.12L50.25,162.87A25.51,25.51 0 1,1 86.91,150.05L114.87,170.43A25.51,25.51 0 0,1 153.55,159.00L207.34,73.33A25.51,25.51 0 1,1 231.08,72.57L231.08,231.12ZM50.35,140.84a12.77,12.77 0 1,0 25.55,0a12.77,12.77 0 1,0 -25.55,0ZM125.86,179.70a12.77,12.77 0 1,0 25.55,0a12.77,12.77 0 1,0 -25.55,0ZM205.72,50.39a12.77,12.77 0 1,0 25.55,0a12.77,12.77 0 1,0 -25.55,0Z"/>
+				</svg>
+			</div>
+			<div class="aiwp-brand-titles">
+				<div class="aiwp-brand-title-row">
+					<span class="aiwp-brand-name">Analytics Insights</span>
+					<span class="aiwp-version-pill">v<?php echo esc_html( AIWP_CURRENT_VERSION ); ?></span>
+				</div>
+				<p class="aiwp-page-subtitle"><?php echo esc_html( $text ); ?></p>
+			</div>
+		</div>
+		<div class="aiwp-topbar-actions">
+			<?php if ( $is_connected ) : ?>
+				<span class="aiwp-status-pill is-connected">
+					<span class="aiwp-status-dot"></span>
+					<?php echo esc_html( __( 'GA4 Connected', 'analytics-insights' ) . $mid_badge ); ?>
+				</span>
+			<?php else : ?>
+				<span class="aiwp-status-pill is-disconnected">
+					<span class="aiwp-status-dot"></span>
+					<?php esc_html_e( 'Not Authorized', 'analytics-insights' ); ?>
+				</span>
+			<?php endif; ?>
+			<a class="aiwp-doc-link" href="<?php echo esc_url( 'https://deconf.com/analytics-insights-google-analytics-dashboard-wordpress/?utm_source=aiwp_config&utm_medium=link&utm_content=topbar_docs&utm_campaign=aiwp' ); ?>" target="_blank" rel="noopener noreferrer">
+				<?php esc_html_e( 'Documentation', 'analytics-insights' ); ?>
+			</a>
+		</div>
 	</div>
-	<div id="poststuff" class="aiwp">
-		<div id="post-body" class="metabox-holder columns-2">
-			<div id="post-body-content">
-				<div class="settings-wrapper">
-					<div class="inside">
-						<input type="hidden" name="options[aiwp_hidden]" value="Y">
-						<?php wp_nonce_field('aiwp_form','aiwp_security'); ?>
+
 	<?php
-}
+	if ( ! empty( $message ) ) {
+		echo wp_kses(
+			$message,
+			array(
+				'div' => array( 'class' => array(), 'id' => array() ),
+				'p'   => array(),
+				'a'   => array( 'href' => array(), 'target' => array(), 'rel' => array() ),
+			)
+		);
+	}
+	?>
+
+	<div id="poststuff" class="aiwp aiwp-layout-grid">
+		<div id="post-body-content" class="aiwp-main-col">
+			<form name="aiwp_form" method="post" action="<?php echo esc_url( $action ); ?>">
+				<div class="aiwp-card">
+					<div class="aiwp-card-body">
+						<input type="hidden" name="options[aiwp_hidden]" value="Y">
+						<?php wp_nonce_field( 'aiwp_form', 'aiwp_security' ); ?>
+	<?php
+	}
 
 	private static function html_form_end() {
 		?>
-
-
-</form>
-<?php
+					</div>
+				</div>
+			</form>
+		</div>
+		<?php
 	}
 
 	private static function html_switch_button( $option_name, $option_value, $option_id, $checked, $option_text, $disabled = false, $onchange = false ) {
-		if ( $disabled ){
+		if ( $disabled ) {
 			return;
 		}
 		?>
 <tr>
-	<td colspan="2" class="aiwp-settings-title">
-		<div class="button-primary aiwp-settings-switchoo">
-			<input type="checkbox" name="<?php echo esc_attr( $option_name ); ?>" value="<?php echo esc_attr( $option_value ); ?>" class="aiwp-settings-switchoo-checkbox" id="<?php echo esc_attr( $option_id ); ?>" <?php checked( $checked, 1 ); ?> <?php disabled( $disabled, true );?> <?php if ($onchange) {echo ' onchange="this.form.submit()"'; } ?>>
-			<label class="aiwp-settings-switchoo-label" for="<?php echo esc_attr( $option_id ); ?>">
-				<div class="aiwp-settings-switchoo-inner"></div>
-				<div class="aiwp-settings-switchoo-switch"></div>
+	<td colspan="2" class="aiwp-switch-cell">
+		<div class="aiwp-toggle-row">
+			<label class="aiwp-switch" for="<?php echo esc_attr( $option_id ); ?>">
+				<input type="checkbox" name="<?php echo esc_attr( $option_name ); ?>" value="<?php echo esc_attr( $option_value ); ?>" class="aiwp-settings-switchoo-checkbox" id="<?php echo esc_attr( $option_id ); ?>" <?php checked( $checked, 1 ); ?> <?php disabled( $disabled, true ); ?> <?php if ( $onchange ) { echo ' onchange="this.form.submit()"'; } ?>>
+				<span class="aiwp-switch-slider"></span>
 			</label>
+			<label class="switch-desc" for="<?php echo esc_attr( $option_id ); ?>"><?php echo esc_html( $option_text ); ?></label>
 		</div>
-		<div class="switch-desc"><?php echo " " . esc_html( $option_text );?></div>
 	</td>
 </tr>
-<?php
+		<?php
 	}
 
 	private static function html_section_delimiter( $title = false, $withhr = true, $withspan = true, $disabled = false ) {
 		?>
 <tr>
-	<td <?php if ( $withspan ) echo 'colspan="2"'; ?>>
-			<?php if ( $withhr ) echo "<hr>";	if ( $title ) echo "<h2>" . esc_html( $title ) . "</h2>";?>
+	<td class="aiwp-section-cell" <?php if ( $withspan ) echo 'colspan="2"'; ?>>
+		<?php
+		if ( $withhr ) {
+			echo '<hr class="aiwp-section-divider">';
+		}
+		if ( $title ) {
+			echo '<h2 class="aiwp-section-heading">' . esc_html( $title ) . '</h2>';
+		}
+		?>
 	</td>
 </tr>
-<?php
+		<?php
 	}
 
 	public static function frontend_settings() {
@@ -191,13 +322,13 @@ final class AIWP_Settings {
 		}
 		$options = self::update_options( 'frontend' );
 		if ( isset( $_POST['options']['aiwp_hidden'] ) ) {
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
+			$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
 			if ( ! ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) ) {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		?>
-<?php self::html_form_begin(__( "Google Analytics Frontend Settings", 'analytics-insights' ), $_SERVER['REQUEST_URI'], $message)?>
+<?php self::html_form_begin( __( "Google Analytics Frontend Settings", 'analytics-insights' ), admin_url( 'admin.php?page=aiwp_frontend_settings' ), $message ); ?>
 <table class="aiwp-settings-options">
 	<?php self::html_section_delimiter(__( "Permissions", 'analytics-insights' ), false); ?>
 	<tr>
@@ -205,36 +336,14 @@ final class AIWP_Settings {
 			<label for="access_front"><?php _e("Show stats to:", 'analytics-insights' ); ?></label>
 		</td>
 		<td class="aiwp-settings-roles">
-			<table>
-				<tr>
-				<?php if ( ! isset( $wp_roles ) ) : $wp_roles = new WP_Roles(); endif; ?>
-				<?php $i = 0; ?>
-				<?php foreach ( $wp_roles->role_names as $role => $name ) : ?>
-				<?php if ( 'subscriber' != $role ) : ?>
-				<?php $i++; ?>
-					<td>
-						<label>
-							<input type="checkbox" name="options[access_front][]" value="<?php echo esc_attr( $role ); ?>" <?php if ( in_array($role,$options['access_front']) || 'administrator' == $role ) echo 'checked="checked"'; if ( 'administrator' == $role ) echo 'disabled="disabled"';?> /><?php echo esc_attr( $name ); ?></label>
-					</td>
-					<?php endif; ?>
-					<?php if ( 0 == $i % 4 ) : ?>
-			 </tr>
-				<tr>
-				<?php endif; ?>
-				<?php endforeach; ?>
-
-
-			</table>
+			<?php self::html_role_chips( 'options[access_front]', $options['access_front'], true ); ?>
 		</td>
 	</tr>
 	<?php self::html_switch_button('options[frontend_item_reports]', 1, 'frontend_item_reports', $options['frontend_item_reports'], __("enable web page reports on frontend", 'analytics-insights') ); ?>
-	<?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2" class="submit">
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Changes', 'analytics-insights' ) ?>" />
-		</td>
-	</tr>
 </table>
+<div class="aiwp-card-footer">
+	<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Changes', 'analytics-insights' ); ?>" />
+</div>
 <?php self::html_form_end(); ?>
 <?php	AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() );
 	}
@@ -247,13 +356,13 @@ final class AIWP_Settings {
 		}
 		$options = self::update_options( 'backend' );
 		if ( isset( $_POST['options']['aiwp_hidden'] ) ) {
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
+			$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
 			if ( ! ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) ) {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		?>
-<?php self::html_form_begin(__( "Google Analytics Backend Settings", 'analytics-insights' ), $_SERVER['REQUEST_URI'], $message)?>
+<?php self::html_form_begin( __( "Google Analytics Backend Settings", 'analytics-insights' ), admin_url( 'admin.php?page=aiwp_backend_settings' ), $message ); ?>
 <table class="aiwp-settings-options">
 	<?php self::html_section_delimiter(__( "Permissions", 'analytics-insights' ), false); ?>
 	<tr>
@@ -261,37 +370,19 @@ final class AIWP_Settings {
 			<label for="access_back"><?php _e("Show stats to:", 'analytics-insights' ); ?></label>
 		</td>
 		<td class="aiwp-settings-roles">
-			<table>
-				<tr>
-				<?php if ( ! isset( $wp_roles ) ) : ?>
-				<?php $wp_roles = new WP_Roles(); ?>
-				<?php endif; ?>
-				<?php $i = 0; ?>
-				<?php foreach ( $wp_roles->role_names as $role => $name ) : ?>
-				<?php if ( 'subscriber' != $role ) : ?>
-				<?php $i++; ?>
-					<td>
-						<label>
-							<input type="checkbox" name="options[access_back][]" value="<?php echo esc_attr( $role ); ?>" <?php if ( in_array($role,$options['access_back']) || 'administrator' == $role ) echo 'checked="checked"'; if ( 'administrator' == $role ) echo 'disabled="disabled"';?> /> <?php echo esc_attr( $name ); ?></label>
-					</td>
-					<?php endif; ?>
-					<?php if ( 0 == $i % 4 ) : ?>
-				</tr>
-				<tr>
-				<?php endif; ?>
-				<?php endforeach; ?>
-
-
-			</table>
+			<?php self::html_role_chips( 'options[access_back]', $options['access_back'], true ); ?>
 		</td>
 	</tr>
  <?php self::html_switch_button('options[switch_profile]', 1, 'switch_profile', $options['switch_profile'], __( "enable Switch Property functionality", 'analytics-insights') ); ?>
  <?php self::html_switch_button('options[backend_item_reports]', 1, 'backend_item_reports', $options['backend_item_reports'], __( "enable reports on Posts List and Pages List", 'analytics-insights') ); ?>
  <?php self::html_switch_button('options[dashboard_widget]', 1, 'dashboard_widget', $options['dashboard_widget'], __( "enable the main Dashboard Widget", 'analytics-insights') ); ?>
  <?php self::html_section_delimiter(__( "Real-Time Settings", 'analytics-insights' )); ?>
- <tr>
-		<td colspan="2" class="aiwp-settings-title"> <?php _e("Maximum number of pages to display on real-time tab:", 'analytics-insights'); ?>
-									<input type="number" name="options[ga_realtime_pages]" id="ga_realtime_pages" value="<?php echo (int)$options['ga_realtime_pages']; ?>" size="3">
+	<tr>
+		<td class="aiwp-settings-title">
+			<label for="ga_realtime_pages"><?php _e("Maximum number of pages to display on real-time tab:", 'analytics-insights'); ?></label>
+		</td>
+		<td>
+			<input type="number" name="options[ga_realtime_pages]" id="ga_realtime_pages" value="<?php echo (int) $options['ga_realtime_pages']; ?>" min="1" max="200" size="3">
 		</td>
 	</tr>
 			<?php self::html_section_delimiter(__( "Location Settings", 'analytics-insights' )); ?>
@@ -312,29 +403,28 @@ final class AIWP_Settings {
 			</select>
 		</td>
 	</tr>
-	</tr>
-			<?php self::html_section_delimiter(__( "Google Maps Settings", 'analytics-insights' )); ?>
+	<?php self::html_section_delimiter(__( "Google Maps Settings", 'analytics-insights' )); ?>
 	<tr>
-	<tr>
-		<td colspan="2" class="aiwp-settings-title">
-				<?php echo __("API Key:", 'analytics-insights'); ?>
-				<input type="password" autocomplete="new-password" style="text-align: center;" name="options[maps_api_key]" value="<?php echo esc_attr($options['maps_api_key']); ?>" size="50">
+		<td class="aiwp-settings-title">
+			<label for="maps_api_key"><?php echo esc_html__( "API Key:", 'analytics-insights' ); ?></label>
+		</td>
+		<td>
+			<input type="password" id="maps_api_key" autocomplete="new-password" name="options[maps_api_key]" value="<?php echo ! empty( $options['maps_api_key'] ) ? '************' : ''; ?>" size="50">
 		</td>
 	</tr>
 	<?php self::html_section_delimiter(__( "404 Errors Report", 'analytics-insights' )); ?>
 	<tr>
-		<td colspan="2" class="aiwp-settings-title">
-	 	<?php echo __("404 Page Title contains:", 'analytics-insights'); ?>
-			<input type="text" style="text-align: center;" name="options[pagetitle_404]" value="<?php echo esc_attr($options['pagetitle_404']); ?>" size="20">
+		<td class="aiwp-settings-title">
+			<label for="pagetitle_404"><?php echo esc_html__( "404 Page Title contains:", 'analytics-insights' ); ?></label>
 		</td>
-	</tr>
- <?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2" class="submit">
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Changes', 'analytics-insights' ) ?>" />
+		<td>
+			<input type="text" id="pagetitle_404" name="options[pagetitle_404]" value="<?php echo esc_attr( $options['pagetitle_404'] ); ?>" size="25">
 		</td>
 	</tr>
 </table>
+<div class="aiwp-card-footer">
+	<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Changes', 'analytics-insights' ); ?>" />
+</div>
 <?php self::html_form_end(); ?>
 <?php
 		AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() );
@@ -348,9 +438,9 @@ final class AIWP_Settings {
 		}
 		$options = self::update_options( 'tracking' );
 		if ( isset( $_POST['options']['aiwp_hidden'] ) ) {
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
+			$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
 			if ( ! ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) ) {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( 'ga4tracking' == $options['tracking_type'] ) {
@@ -361,7 +451,7 @@ final class AIWP_Settings {
 			$tabs = array( 'basic' => __( "Basic Settings", 'analytics-insights' ) );
 		}
 		?>
-<?php self::html_form_begin(__( "Google Analytics Tracking Code", 'analytics-insights' ), '', $message)?>
+<?php self::html_form_begin( __( "Google Analytics Tracking Code", 'analytics-insights' ), admin_url( 'admin.php?page=aiwp_tracking_settings' ), $message ); ?>
 <?php self::navigation_tabs( $tabs ); ?>
 <div id="aiwp-basic">
 	<table class="aiwp-settings-options">
@@ -386,18 +476,17 @@ final class AIWP_Settings {
 			<td>
 			<?php if ( 'ga4tracking' == $options['tracking_type'] && $aiwp->config->options['webstream_jail'] ) : ?>
 				<?php $webstream_info = AIWP_Tools::get_selected_profile( $aiwp->config->options['ga4_webstreams_list'], $aiwp->config->options['webstream_jail'] ); ?>
-				<?php $webstream_info[5] = isset( $webstream_info[5] ) ? $webstream_info[5] : '' ?>
-				<pre><?php echo __( "Stream Name:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[0] ) . "<br />" . __( "Stream ID:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[1] ) . "<br />" . __( "Stream URL:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[2] ) . "<br />" . __( "Measurement ID:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[3] ) . "<br />" . __( "Time Zone:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[5] );?></pre>
-				<?php endif; ?>
+				<?php self::html_stream_details( $webstream_info ); ?>
+			<?php endif; ?>
 			</td>
 		</tr>
 			<?php elseif ( 'tagmanager' == $options['tracking_type'] ) : ?>
 		<tr>
 			<td class="aiwp-settings-title">
-				<label for="tracking_type"><?php _e("Web Container ID:", 'analytics-insights' ); ?></label>
+				<label for="web_containerid"><?php _e("Web Container ID:", 'analytics-insights' ); ?></label>
 			</td>
 			<td>
-				<input type="text" name="options[web_containerid]" value="<?php echo esc_attr($options['web_containerid']); ?>" size="15">
+				<input type="text" id="web_containerid" name="options[web_containerid]" value="<?php echo esc_attr($options['web_containerid']); ?>" size="15">
 			</td>
 		</tr>
 			<?php endif; ?>
@@ -677,10 +766,10 @@ final class AIWP_Settings {
 		<?php self::html_switch_button('options[optimize_pagehiding]', 1, 'optimize_pagehiding', $options['optimize_pagehiding'], __( "enable Page Hiding support", 'analytics-insights') ); ?>
 		<tr>
 			<td class="aiwp-settings-title">
-				<label for="tracking_type"><?php _e("Container ID:", 'analytics-insights' ); ?></label>
+				<label for="optimize_containerid"><?php _e("Container ID:", 'analytics-insights' ); ?></label>
 			</td>
 			<td>
-				<input type="text" name="options[optimize_containerid]" value="<?php echo esc_attr($options['optimize_containerid']); ?>" size="15">
+				<input type="text" id="optimize_containerid" name="options[optimize_containerid]" value="<?php echo esc_attr($options['optimize_containerid']); ?>" size="15">
 			</td>
 		</tr>
 	</table>
@@ -697,10 +786,10 @@ final class AIWP_Settings {
 		<?php self::html_switch_button('options[amp_tracking_tagmanager]', 1, 'amp_tracking_tagmanager', $options['amp_tracking_tagmanager'], __( "enable tracking for Accelerated Mobile Pages (AMP)", 'analytics-insights') ); ?>
 		<tr>
 			<td class="aiwp-settings-title">
-				<label for="tracking_type"><?php _e("AMP Container ID:", 'analytics-insights' ); ?></label>
+				<label for="amp_containerid"><?php _e("AMP Container ID:", 'analytics-insights' ); ?></label>
 			</td>
 			<td>
-				<input type="text" name="options[amp_containerid]" value="<?php echo esc_attr($options['amp_containerid']); ?>" size="15">
+				<input type="text" id="amp_containerid" name="options[amp_containerid]" value="<?php echo esc_attr($options['amp_containerid']); ?>" size="15">
 			</td>
 		</tr>
 	</table>
@@ -713,40 +802,14 @@ final class AIWP_Settings {
 				<label for="track_exclude"><?php _e("Exclude tracking for:", 'analytics-insights' ); ?></label>
 			</td>
 			<td class="aiwp-settings-roles">
-				<table>
-					<tr>
-						<?php if ( ! isset( $wp_roles ) ) : ?>
-							<?php $wp_roles = new WP_Roles(); ?>
-						<?php endif; ?>
-						<?php $i = 0; ?>
-						<?php foreach ( $wp_roles->role_names as $role => $name ) : ?>
-							<?php if ( 'subscriber' != $role ) : ?>
-    				<?php $i++; ?>
-						<td>
-							<label>
-								<input type="checkbox" name="options[track_exclude][]" value="<?php echo esc_attr( $role ); ?>" <?php if (in_array($role,$options['track_exclude'])) echo 'checked="checked"'; ?> /> <?php echo esc_attr( $name ); ?></label>
-						</td>
-						<?php endif; ?>
-						<?php if ( 0 == $i % 4 ) : ?>
-			 	</tr>
-					<tr>
-							<?php endif; ?>
-					<?php endforeach; ?>
-
-
-				</table>
+				<?php self::html_role_chips( 'options[track_exclude]', $options['track_exclude'], false ); ?>
 			</td>
 		</tr>
 	</table>
 </div>
-<table class="aiwp-settings-options">
-	<?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2" class="submit">
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Changes', 'analytics-insights' ) ?>" />
-		</td>
-	</tr>
-</table>
+<div class="aiwp-card-footer">
+	<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Changes', 'analytics-insights' ); ?>" />
+</div>
 <?php self::html_form_end(); ?>
 <?php
 		AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() );
@@ -755,12 +818,14 @@ final class AIWP_Settings {
 	public static function errors_debugging() {
 		$aiwp = AIWP();
 		$message = '';
-		if ( ! current_user_can( 'manage_options' ) ) {
+		$required_cap = is_network_admin() ? 'manage_network_options' : 'manage_options';
+		if ( ! current_user_can( $required_cap ) ) {
 			return;
 		}
 		$anonim = AIWP_Tools::anonymize_options( $aiwp->config->options );
+		$debug_action = is_network_admin() ? network_admin_url( 'admin.php?page=aiwp_errors_debugging' ) : admin_url( 'admin.php?page=aiwp_errors_debugging' );
 		?>
-<?php self::html_form_begin(__( "Google Analytics Errors & Debugging", 'analytics-insights' ), $_SERVER['REQUEST_URI'], $message)?>
+<?php self::html_form_begin( __( "Google Analytics Errors & Debugging", 'analytics-insights' ), $debug_action, $message ); ?>
 <?php $tabs = array( 'errors' => __( "Errors & Details", 'analytics-insights' ), 'config' => __( "Plugin Settings", 'analytics-insights' ), 'sysinfo' => __( "System", 'analytics-insights' ) ); ?>
 <?php self::navigation_tabs( $tabs ); ?>
 <div id="aiwp-errors">
@@ -806,8 +871,6 @@ final class AIWP_Settings {
 		<tr>
 			<td>
 				<pre class="aiwp-settings-logdata"><?php echo esc_html( print_r( $anonim, true ) );?></pre>
-				<br />
-				<hr>
 			</td>
 		</tr>
 	</table>
@@ -818,8 +881,6 @@ final class AIWP_Settings {
 		<tr>
 			<td>
 				<pre class="aiwp-settings-logdata"><?php echo esc_html( AIWP_Tools::system_info() );?></pre>
-				<br />
-				<hr>
 			</td>
 		</tr>
 	</table>
@@ -836,96 +897,95 @@ final class AIWP_Settings {
 			return;
 		}
 		$options = self::update_options( 'general' );
-		printf( '<div id="gapi-warning" class="updated"><p>%1$s <a href="https://deconf.com/analytics-insights-google-analytics-dashboard-wordpress/?utm_source=aiwp_config&utm_medium=link&utm_content=general_screen&utm_campaign=aiwp">%2$s</a></p></div>', __( 'Loading the required libraries. If this results in a blank screen or a fatal error, try this solution:', 'analytics-insights' ), __( 'Library conflicts between WordPress plugins', 'analytics-insights' ) );
+		printf( '<div id="gapi-warning" class="updated inline"><p>%1$s <a href="https://deconf.com/analytics-insights-google-analytics-dashboard-wordpress/?utm_source=aiwp_config&utm_medium=link&utm_content=general_screen&utm_campaign=aiwp">%2$s</a></p></div>', __( 'Loading the required libraries. If this results in a blank screen or a fatal error, try this solution:', 'analytics-insights' ), __( 'Library conflicts between WordPress plugins', 'analytics-insights' ) );
 		if ( null === $aiwp->gapi_controller ) {
 			$aiwp->gapi_controller = new AIWP_GAPI_Controller();
 		}
-		echo '<script type="text/javascript">jQuery("#gapi-warning").hide()</script>';
+		echo '<script type="text/javascript">if(document.getElementById("gapi-warning")){document.getElementById("gapi-warning").style.display="none";}</script>';
 
-		if ( isset( $_REQUEST['aiwp_access_code'] ) || isset( $_REQUEST['code'] ) ){
+		if ( empty( $options['network_mode'] ) && empty( $options['token'] ) && ( isset( $_GET['aiwp_access_code'] ) || isset( $_GET['code'] ) ) ) {
 
-			if ( isset( $_REQUEST['state'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['state'] ) ), 'aiwp_state' ) ) {
+			if ( isset( $_GET['state'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['state'] ) ), 'aiwp_state' ) ) {
 
-			if ( isset( $_REQUEST['code'] ) ) {
-				$aiwp_access_code = sanitize_text_field( wp_unslash( $_REQUEST['code'] ) );
-			} else {
-				$aiwp_access_code = sanitize_text_field( wp_unslash( $_REQUEST['aiwp_access_code'] ) );
-			}
-
-			AIWP_Tools::delete_cache( 'api_errors' );
-			AIWP_Tools::delete_cache( 'ajax_errors' );
-
-			$token = $aiwp->gapi_controller->authenticate( $aiwp_access_code );
-
-			$aiwp->config->options['token'] = $token;
-
-			$aiwp->config->set_plugin_options();
-
-			$options = self::update_options( 'general' );
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Plugin authorization succeeded.", 'analytics-insights' ) . "</p></div>";
-			if ( $aiwp->config->options['token'] ) {
-
-				$webstreams = $aiwp->gapi_controller->refresh_profiles_ga4();
-				if ( is_array( $webstreams ) && ! empty( $webstreams ) ) {
-						$aiwp->config->options['ga4_webstreams_list'] = $webstreams;
-						if ( ! $aiwp->config->options['webstream_jail'] ) {
-							$property = AIWP_Tools::guess_default_domain( $webstreams, 2 );
-							$aiwp->config->options['webstream_jail'] = $property;
-						}
-						$aiwp->config->set_plugin_options();
-						$options = self::update_options( 'general' );
+				if ( isset( $_GET['code'] ) ) {
+					$aiwp_access_code = sanitize_text_field( wp_unslash( $_GET['code'] ) );
+				} else {
+					$aiwp_access_code = sanitize_text_field( wp_unslash( $_GET['aiwp_access_code'] ) );
 				}
 
-			}
+				AIWP_Tools::delete_cache( 'api_errors' );
+				AIWP_Tools::delete_cache( 'ajax_errors' );
 
+				$token = $aiwp->gapi_controller->authenticate( $aiwp_access_code );
+				if ( is_array( $token ) && ! empty( $token['access_token'] ) ) {
+					$aiwp->config->options['token'] = $token;
+					$aiwp->config->set_plugin_options();
+					$options = $aiwp->config->options;
+					$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Plugin authorization succeeded.", 'analytics-insights' ) . "</p></div>";
+					if ( $aiwp->config->options['token'] ) {
+						$webstreams = $aiwp->gapi_controller->refresh_profiles_ga4();
+						if ( is_array( $webstreams ) && ! empty( $webstreams ) ) {
+							$aiwp->config->options['ga4_webstreams_list'] = $webstreams;
+							if ( ! $aiwp->config->options['webstream_jail'] ) {
+								$property = AIWP_Tools::guess_default_domain( $webstreams, 2 );
+								$aiwp->config->options['webstream_jail'] = $property;
+							}
+							$aiwp->config->set_plugin_options();
+							$options = $aiwp->config->options;
+						}
+					}
+				} else {
+					$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "Plugin authorization failed.", 'analytics-insights' ) . "</p></div>";
+				}
 			}
 		}
 
 		if ( isset( $_POST['Clear'] ) ) {
 			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				AIWP_Tools::clear_cache();
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Cleared Cache.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Cleared Cache.", 'analytics-insights' ) . "</p></div>";
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['Reset'] ) ) {
-			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
+			if ( empty( $options['network_mode'] ) && isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				$aiwp->gapi_controller->reset_token( true, true );
 				AIWP_Tools::clear_cache();
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Token Reseted and Revoked.", 'analytics-insights' ) . "</p></div>";
-				$options = self::update_options( 'Reset' );
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Token Reseted and Revoked.", 'analytics-insights' ) . "</p></div>";
+				$options = $aiwp->config->options;
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['Reset_Err'] ) ) {
 			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				AIWP_Tools::delete_cache( 'api_errors' );
 				AIWP_Tools::delete_cache( 'ajax_errors' );
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "All errors reseted.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "All errors reseted.", 'analytics-insights' ) . "</p></div>";
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
-		if ( isset( $_POST['options']['aiwp_hidden'] ) && ! isset( $_POST['Clear'] ) && ! isset( $_POST['Reset'] ) && ! isset( $_POST['Reset_Err'] ) ) {
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
+		if ( isset( $_POST['options']['aiwp_hidden'] ) && ! isset( $_POST['Clear'] ) && ! isset( $_POST['Reset'] ) && ! isset( $_POST['Reset_Err'] ) && ! isset( $_POST['Hide'] ) ) {
+			$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
 			if ( ! ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) ) {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['Hide'] ) ) {
-			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
-				$message = "<div class='updated' id='aiwp-action'><p>" . __( "All other domains/properties were removed.", 'analytics-insights' ) . "</p></div>";
+			if ( empty( $options['network_mode'] ) && isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "All other domains/properties were removed.", 'analytics-insights' ) . "</p></div>";
 				$lock_property = AIWP_Tools::get_selected_profile( $aiwp->config->options['ga4_webstreams_list'], $aiwp->config->options['webstream_jail'] );
 				if ( empty( $lock_property ) ) {
-					$aiwp->config->options['ga4_webstreams_list'] = '';
+					$aiwp->config->options['ga4_webstreams_list'] = array();
 				} else {
 					$aiwp->config->options['ga4_webstreams_list'] = array( $lock_property );
 				}
-				$options = self::update_options( 'general' );
+				$aiwp->config->set_plugin_options();
+				$options = $aiwp->config->options;
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		?>
@@ -939,8 +999,14 @@ final class AIWP_Settings {
 	</tr>
 	 <?php if (! $options['token'] || ($options['user_api']  && ! $options['network_mode'])) : ?>
 	<tr>
-		<td colspan="2" class="aiwp-settings-info">
-			<input name="options[user_api]" type="checkbox" id="user_api" value="1" <?php checked( $options['user_api'], 1 ); ?> onchange="this.form.submit()" <?php echo ($options['network_mode'])?'disabled="disabled"':''; ?> /><?php echo " ".__("developer mode (requires advanced API knowledge)", 'analytics-insights' );?>
+		<td colspan="2" class="aiwp-switch-cell">
+			<div class="aiwp-toggle-row">
+				<label class="aiwp-switch" for="user_api">
+					<input name="options[user_api]" type="checkbox" id="user_api" class="aiwp-settings-switchoo-checkbox" value="1" <?php checked( $options['user_api'], 1 ); ?> onchange="this.form.submit()" <?php disabled( ! empty( $options['network_mode'] ) || ! empty( $options['token'] ), true ); ?> />
+					<span class="aiwp-switch-slider"></span>
+				</label>
+				<label class="switch-desc" for="user_api"><?php esc_html_e( 'developer mode (requires advanced API knowledge)', 'analytics-insights' ); ?></label>
+			</div>
 		</td>
 	</tr>
 	 <?php endif; ?>
@@ -950,7 +1016,7 @@ final class AIWP_Settings {
 			<label for="options[client_id]"><?php _e("Client ID:", 'analytics-insights'); ?></label>
 		</td>
 		<td>
-			<input type="text" name="options[client_id]" value="<?php echo esc_attr( $options['client_id'] ); ?>" size="40" required="required">
+			<input type="text" name="options[client_id]" value="<?php echo esc_attr( $options['client_id'] ); ?>" size="40" required="required" <?php disabled( ! empty( $options['token'] ), true ); ?>>
 		</td>
 	</tr>
 	<tr>
@@ -958,9 +1024,9 @@ final class AIWP_Settings {
 			<label for="options[client_secret]"><?php _e("Client Secret:", 'analytics-insights'); ?></label>
 		</td>
 		<td>
-			<input type="password" autocomplete="new-password" name="options[client_secret]" value="<?php echo esc_attr( $options['client_secret'] ); ?>" size="40" required="required">
+			<input type="password" autocomplete="new-password" name="options[client_secret]" value="<?php echo ! empty( $options['client_secret'] ) ? '************' : ''; ?>" size="40" required="required" <?php disabled( ! empty( $options['token'] ), true ); ?>>
 	 	<?php if ( !$options['token'] ) : ?>
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Credentials', 'analytics-insights' ) ?>" />
+			<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Credentials', 'analytics-insights' ); ?>" />
 			<?php endif; ?>
 		</td>
 	</tr>
@@ -968,16 +1034,18 @@ final class AIWP_Settings {
 	<?php if ( $options['token'] ) : ?>
 	<tr>
 		<td colspan="2">
-			<button type="submit" name="Reset" class="button button-secondary" <?php echo $options['network_mode']?'disabled="disabled"':''; ?>><?php _e( "Clear Authorization", 'analytics-insights' ); ?></button>
-			<button type="submit" name="Clear" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
-			<button type="submit" name="Reset_Err" class="button button-secondary"><?php _e( "Reset Errors", 'analytics-insights' ); ?></button>
+			<div class="aiwp-btn-group">
+				<button type="submit" name="Reset" formnovalidate="formnovalidate" class="button button-secondary aiwp-btn-danger-outline" <?php echo $options['network_mode'] ? 'disabled="disabled"' : ''; ?>><?php _e( "Clear Authorization", 'analytics-insights' ); ?></button>
+				<button type="submit" name="Clear" formnovalidate="formnovalidate" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
+				<button type="submit" name="Reset_Err" formnovalidate="formnovalidate" class="button button-secondary"><?php _e( "Reset Errors", 'analytics-insights' ); ?></button>
+			</div>
 		</td>
 	</tr>
 	<?php self::html_section_delimiter(); ?>
 	<?php self::html_section_delimiter(__( "General Settings", 'analytics-insights' ), false); ?>
 		<tr>
 		<td class="aiwp-settings-title">
-			<label for="webstream_jail"><?php _e("Google Analaytics 4:", 'analytics-insights' ); ?></label>
+			<label for="webstream_jail"><?php _e("Google Analytics 4:", 'analytics-insights' ); ?></label>
 		</td>
 		<td>
 			<select id="webstream_jail" <?php disabled(empty($options['ga4_webstreams_list']) || 1 == count($options['ga4_webstreams_list']), true); ?> name="options[webstream_jail]">
@@ -998,8 +1066,7 @@ final class AIWP_Settings {
 		<td class="aiwp-settings-title"></td>
 		<td>
 			<?php $webstream_info = AIWP_Tools::get_selected_profile( $aiwp->config->options['ga4_webstreams_list'], $aiwp->config->options['webstream_jail'] ); ?>
-			<?php $webstream_info[5] = isset( $webstream_info[5] ) ? $webstream_info[5] : '' ?>
-			<pre><?php echo __( "Stream Name:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[0] ) . "<br />" . __( "Stream ID:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[1] ) . "<br />" . __( "Stream URL:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[2] ) . "<br />" . __( "Measurement ID:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[3] ) . "<br />" . __( "Time Zone:", 'analytics-insights' ) . "\t" . esc_html( $webstream_info[5] );?></pre>
+			<?php self::html_stream_details( $webstream_info ); ?>
 		</td>
 	</tr>
 	<?php endif; ?>
@@ -1008,39 +1075,41 @@ final class AIWP_Settings {
 	</tr>
 	<tr>
 		<td class="aiwp-settings-title">
-			<label for="theme_color"><?php _e("Theme Color:", 'analytics-insights' ); ?></label>
+			<label for="theme_color"><?php _e( "Theme Color:", 'analytics-insights' ); ?></label>
 		</td>
 		<td>
-			<input type="text" id="theme_color" class="theme_color" name="options[theme_color]" value="<?php echo esc_attr( $options['theme_color'] ); ?>" size="10">
+			<?php $swatch_color = ( ! empty( $options['theme_color'] ) && preg_match( '/^#[a-f0-9]{6}$/i', $options['theme_color'] ) ) ? $options['theme_color'] : '#1e73be'; ?>
+			<div class="aiwp-color-slot">
+				<input type="text" id="theme_color" class="theme_color" name="options[theme_color]" value="<?php echo esc_attr( $swatch_color ); ?>" size="10">
+				<button type="button" class="button aiwp-color-placeholder" style="background-color: <?php echo esc_attr( $swatch_color ); ?>;" tabindex="-1" aria-hidden="true">
+					<span class="aiwp-color-placeholder-text"><?php echo esc_html( __( 'Select Color' ) ); ?></span>
+				</button>
+			</div>
 		</td>
 	</tr>
-	<tr>
-		<td>&nbsp;</td>
-	</tr>
-	<tr>
-		<td colspan="2" class="submit">
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Changes', 'analytics-insights' ) ?>" />
-			<?php if ( ( is_array( $options['ga4_webstreams_list'] ) && count( $options['ga4_webstreams_list'] ) > 1 ) ): ?>
-				<input type="submit" name="Hide" class="button button-secondary" value="<?php esc_attr_e( "Lock Selection", 'analytics-insights' ); ?>" />
-			<?php endif; ?>
-		</td>
-	</tr>
-	<?php else : ?>
-	<?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2">
-	  <?php $auth = $aiwp->gapi_controller->createAuthUrl();?>
-			<?php if ( $options['network_mode'] ) : ?><button type="button" class="button button-secondary" disabled="disabled"><?php esc_html_e( "Authorize Plugin", 'analytics-insights' ); ?></button><?php else : ?><a class="button button-secondary" href="<?php echo esc_url( $auth ); ?>"><?php esc_html_e( "Authorize Plugin", 'analytics-insights' ); ?></a><?php endif; ?>
-			<button type="submit" name="Clear" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
-		</td>
-	</tr>
-	<?php self::html_section_delimiter(); ?>
 </table>
+<div class="aiwp-card-footer">
+	<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Changes', 'analytics-insights' ); ?>" />
+	<?php if ( is_array( $options['ga4_webstreams_list'] ) && count( $options['ga4_webstreams_list'] ) > 1 ) : ?>
+		<input type="submit" name="Hide" class="button button-secondary" value="<?php esc_attr_e( 'Lock Selection', 'analytics-insights' ); ?>" />
+	<?php endif; ?>
+</div>
+	<?php else : ?>
+</table>
+<div class="aiwp-card-footer">
+	<?php $auth = $aiwp->gapi_controller->createAuthUrl(); ?>
+	<?php if ( $options['network_mode'] ) : ?>
+		<button type="button" class="button button-primary" disabled="disabled"><?php esc_html_e( 'Authorize Plugin', 'analytics-insights' ); ?></button>
+	<?php else : ?>
+		<a class="button button-primary" href="<?php echo esc_url( $auth ); ?>"><?php esc_html_e( 'Authorize Plugin', 'analytics-insights' ); ?></a>
+	<?php endif; ?>
+	<button type="submit" name="Clear" formnovalidate="formnovalidate" class="button button-secondary"><?php esc_html_e( 'Clear Cache', 'analytics-insights' ); ?></button>
+</div>
 <?php self::html_form_end(); ?>
 <?php AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() ); ?>
 <?php return; ?>
-<?php endif; ?>
-</table>
+	<?php endif; ?>
+<?php self::html_form_end(); ?>
 <?php
 		AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() );
 	}
@@ -1056,26 +1125,27 @@ final class AIWP_Settings {
 		/*
 		 * Include GAPI
 		 */
-		echo '<div id="gapi-warning" class="updated"><p>' . __( 'Loading the required libraries. If this results in a blank screen or a fatal error, try this solution:', 'analytics-insights' ) . ' <a href="https://deconf.com/analytics-insights-google-analytics-dashboard-wordpress/?utm_source=aiwp_config&utm_medium=link&utm_content=general_screen&utm_campaign=aiwp">Library conflicts between WordPress plugins</a></p></div>';
+		echo '<div id="gapi-warning" class="updated inline"><p>' . __( 'Loading the required libraries. If this results in a blank screen or a fatal error, try this solution:', 'analytics-insights' ) . ' <a href="https://deconf.com/analytics-insights-google-analytics-dashboard-wordpress/?utm_source=aiwp_config&utm_medium=link&utm_content=general_screen&utm_campaign=aiwp">Library conflicts between WordPress plugins</a></p></div>';
 		if ( null === $aiwp->gapi_controller ) {
 			$aiwp->gapi_controller = new AIWP_GAPI_Controller();
 		}
-		echo '<script type="text/javascript">jQuery("#gapi-warning").hide()</script>';
-		if ( isset( $_REQUEST['aiwp_access_code'] ) || isset( $_REQUEST['code'] ) ){
+		echo '<script type="text/javascript">if(document.getElementById("gapi-warning")){document.getElementById("gapi-warning").style.display="none";}</script>';
+		if ( empty( $options['token'] ) && ( isset( $_GET['aiwp_access_code'] ) || isset( $_GET['code'] ) ) ) {
 
-			if ( isset( $_REQUEST['state'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['state'] ) ), 'aiwp_state' ) ) {
+			if ( isset( $_GET['state'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['state'] ) ), 'aiwp_state' ) ) {
 
-				if ( isset( $_REQUEST['code'] ) ) {
-					$aiwp_access_code = sanitize_text_field( wp_unslash( $_REQUEST['code'] ) );
+				if ( isset( $_GET['code'] ) ) {
+					$aiwp_access_code = sanitize_text_field( wp_unslash( $_GET['code'] ) );
 				} else {
-					$aiwp_access_code = sanitize_text_field( wp_unslash( $_REQUEST['aiwp_access_code'] ) );
+					$aiwp_access_code = sanitize_text_field( wp_unslash( $_GET['aiwp_access_code'] ) );
 				}
 
-					$token = $aiwp->gapi_controller->authenticate( $aiwp_access_code );
+				$token = $aiwp->gapi_controller->authenticate( $aiwp_access_code );
+				if ( is_array( $token ) && ! empty( $token['access_token'] ) ) {
 					$aiwp->config->options['token'] = $token;
 					$aiwp->config->set_plugin_options( true );
-					$options = self::update_options( 'network' );
-					$message = "<div class='updated' id='aiwp-action'><p>" . __( "Plugin authorization succeeded.", 'analytics-insights' ) . "</p></div>";
+					$options = $aiwp->config->options;
+					$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Plugin authorization succeeded.", 'analytics-insights' ) . "</p></div>";
 					if ( is_multisite() ) { // Cleanup errors on the entire network
 						foreach ( AIWP_Tools::get_sites( array( 'number' => apply_filters( 'aiwp_sites_limit', 100 ) ) ) as $blog ) {
 							switch_to_blog( $blog['blog_id'] );
@@ -1091,77 +1161,53 @@ final class AIWP_Settings {
 						$webstreams = $aiwp->gapi_controller->refresh_profiles_ga4();
 						if ( is_array( $webstreams ) && ! empty( $webstreams ) ) {
 							$aiwp->config->options['ga4_webstreams_list'] = $webstreams;
-							if ( isset( $aiwp->config->options['webstream_jail'] ) && ! $aiwp->config->options['webstream_jail'] ) {
-								// $property = AIWP_Tools::guess_default_domain( $webstreams, 2 );
-								// $aiwp->config->options['webstream_jail'] = $property;
-							}
 							$aiwp->config->set_plugin_options( true );
-							$options = self::update_options( 'network' );
+							$options = $aiwp->config->options;
 						}
 					}
+				} else {
+					$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "Plugin authorization failed.", 'analytics-insights' ) . "</p></div>";
+				}
 			}
 		}
 		if ( isset( $_POST['Refresh'] ) ) {
 			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				$aiwp->config->options['ga4_webstreams_list'] = array();
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Properties refreshed.", 'analytics-insights' ) . "</p></div>";
-				$options = self::update_options( 'network' );
 				if ( $aiwp->config->options['token'] ) {
-					if ( ! empty( $aiwp->config->options['ga4_webstreams_list'] ) ) {
-						$webstreams = $aiwp->config->options['ga4_webstreams_list'];
-					} else {
-						$webstreams = $aiwp->gapi_controller->refresh_profiles_ga4();
-					}
-					if ( $webstreams ) {
+					$webstreams = $aiwp->gapi_controller->refresh_profiles_ga4();
+					if ( is_array( $webstreams ) && ! empty( $webstreams ) ) {
 						$aiwp->config->options['ga4_webstreams_list'] = $webstreams;
-						if ( isset( $aiwp->config->options['webstream_jail'] ) && ! $aiwp->config->options['webstream_jail'] ) {
-							// $property = AIWP_Tools::guess_default_domain( $webstreams, 2 );
-							// $aiwp->config->options['webstream_jail'] = $property;
-						}
-						$aiwp->config->set_plugin_options( true );
-						$options = self::update_options( 'network' );
 					}
 				}
+				$aiwp->config->set_plugin_options( true );
+				$options = $aiwp->config->options;
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Properties refreshed.", 'analytics-insights' ) . "</p></div>";
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['Clear'] ) ) {
 			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				AIWP_Tools::clear_cache();
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Cleared Cache.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Cleared Cache.", 'analytics-insights' ) . "</p></div>";
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['Reset'] ) ) {
 			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
 				$aiwp->gapi_controller->reset_token( true, true );
 				AIWP_Tools::clear_cache();
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Token Reseted and Revoked.", 'analytics-insights' ) . "</p></div>";
-				$options = self::update_options( 'Reset' );
+				$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Token Reseted and Revoked.", 'analytics-insights' ) . "</p></div>";
+				$options = $aiwp->config->options;
 			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		if ( isset( $_POST['options']['aiwp_hidden'] ) && ! isset( $_POST['Clear'] ) && ! isset( $_POST['Reset'] ) && ! isset( $_POST['Refresh'] ) ) {
-			$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
+			$message = "<div class='aiwp-notice aiwp-notice-success' id='aiwp-autodismiss'><p>" . __( "Settings saved.", 'analytics-insights' ) . "</p></div>";
 			if ( ! ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) ) {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
-			}
-		}
-		if ( isset( $_POST['Hide'] ) ) {
-			if ( isset( $_POST['aiwp_security'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aiwp_security'] ) ), 'aiwp_form' ) ) {
-				$message = "<div class='updated' id='aiwp-autodismiss'><p>" . __( "All other domains/properties were removed.", 'analytics-insights' ) . "</p></div>";
-				$lock_property = AIWP_Tools::get_selected_profile( $aiwp->config->options['ga4_webstreams_list'], $aiwp->config->options['webstream_jail'] );
-				if ( empty( $lock_property ) ) {
-					$aiwp->config->options['ga4_webstreams_list'] = array();
-				} else {
-					$aiwp->config->options['ga4_webstreams_list'] = array( $lock_property );
-				}
-				$options = self::update_options( 'network' );
-			} else {
-				$message = "<div class='error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
+				$message = "<div class='aiwp-notice aiwp-notice-error' id='aiwp-autodismiss'><p>" . __( "You do not have sufficient permissions to access this page.", 'analytics-insights' ) . "</p></div>";
 			}
 		}
 		?>
@@ -1179,8 +1225,14 @@ final class AIWP_Settings {
 	</tr>
 	<?php if ( ! $options['token'] || $options['user_api'] ) : ?>
 	<tr>
-		<td colspan="2" class="aiwp-settings-info">
-			<input name="options[user_api]" type="checkbox" id="user_api" value="1" <?php checked( $options['user_api'], 1 ); ?> onchange="this.form.submit()" /><?php echo " ".__("developer mode (requires advanced API knowledge)", 'analytics-insights' );?>
+		<td colspan="2" class="aiwp-switch-cell">
+			<div class="aiwp-toggle-row">
+				<label class="aiwp-switch" for="user_api">
+					<input name="options[user_api]" type="checkbox" id="user_api" class="aiwp-settings-switchoo-checkbox" value="1" <?php checked( $options['user_api'], 1 ); ?> onchange="this.form.submit()" <?php disabled( ! empty( $options['token'] ), true ); ?> />
+					<span class="aiwp-switch-slider"></span>
+				</label>
+				<label class="switch-desc" for="user_api"><?php esc_html_e( 'developer mode (requires advanced API knowledge)', 'analytics-insights' ); ?></label>
+			</div>
 		</td>
 	</tr>
 	<?php endif; ?>
@@ -1190,7 +1242,7 @@ final class AIWP_Settings {
 			<label for="options[client_id]"><?php _e("Client ID:", 'analytics-insights'); ?></label>
 		</td>
 		<td>
-			<input type="text" name="options[client_id]" value="<?php echo esc_attr( $options['client_id'] ); ?>" size="40" required="required">
+			<input type="text" name="options[client_id]" value="<?php echo esc_attr( $options['client_id'] ); ?>" size="40" required="required" <?php disabled( ! empty( $options['token'] ), true ); ?>>
 		</td>
 	</tr>
 	<tr>
@@ -1198,21 +1250,21 @@ final class AIWP_Settings {
 			<label for="options[client_secret]"><?php _e("Client Secret:", 'analytics-insights'); ?></label>
 		</td>
 		<td>
-			<input type="password" autocomplete="new-password" name="options[client_secret]" value="<?php echo esc_attr( $options['client_secret'] ); ?>" size="40" required="required">
-			<input type="hidden" name="options[aiwp_hidden]" value="Y">
+			<input type="password" autocomplete="new-password" name="options[client_secret]" value="<?php echo ! empty( $options['client_secret'] ) ? '************' : ''; ?>" size="40" required="required" <?php disabled( ! empty( $options['token'] ), true ); ?>>
 			<?php if ( !$options['token'] ) : ?>
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Credentials', 'analytics-insights' ) ?>" />
+			<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Credentials', 'analytics-insights' ); ?>" />
 			<?php endif; ?>
-			<?php wp_nonce_field('aiwp_form','aiwp_security'); ?>
 		</td>
 	</tr>
 	<?php endif; ?>
 	<?php if ( $options['token'] ) : ?>
 	<tr>
 		<td colspan="2">
-			<button type="submit" name="Reset" class="button button-secondary"><?php _e( "Clear Authorization", 'analytics-insights' ); ?></button>
-			<button type="submit" name="Clear" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
-			<button type="submit" name="Refresh" class="button button-secondary"><?php _e( "Refresh Properties", 'analytics-insights' ); ?></button>
+			<div class="aiwp-btn-group">
+				<button type="submit" name="Reset" formnovalidate="formnovalidate" class="button button-secondary aiwp-btn-danger-outline"><?php _e( "Clear Authorization", 'analytics-insights' ); ?></button>
+				<button type="submit" name="Clear" formnovalidate="formnovalidate" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
+				<button type="submit" name="Refresh" formnovalidate="formnovalidate" class="button button-secondary"><?php _e( "Refresh Properties", 'analytics-insights' ); ?></button>
+			</div>
 		</td>
 	</tr>
 	<?php self::html_section_delimiter() ?>
@@ -1223,12 +1275,13 @@ final class AIWP_Settings {
 	<?php foreach ( AIWP_Tools::get_sites( array( 'number' => apply_filters( 'aiwp_sites_limit', 100 ) ) ) as $blog ) : ?>
 	<tr>
 		<td class="aiwp-settings-title-s">
-			<label for="network_webstream"><?php echo '<strong>'. esc_html( $blog['domain'] ) . esc_url( $blog['path'] ) .'</strong>: ';?></label>
+			<label for="network_webstreams-<?php echo esc_attr( $blog['blog_id'] ); ?>"><?php echo '<strong>' . esc_html( $blog['domain'] . $blog['path'] ) . '</strong>: '; ?></label>
 		</td>
 		<td>
-			<select id="network_webstreams-<?php echo $blog['blog_id'] ?>" class="network_webstreams" <?php disabled(empty($options['ga4_webstreams_list']) || 1 == count($options['ga4_webstreams_list']), true); ?> name="options[network_webstream][<?php echo esc_attr( $blog['blog_id'] );?>]">
-			<?php if ( ! empty( $options['ga4_webstreams_list'] ) ) : ?>
+			<select id="network_webstreams-<?php echo esc_attr( $blog['blog_id'] ); ?>" class="network_webstreams" <?php disabled( ! is_array( $options['ga4_webstreams_list'] ) || empty( $options['ga4_webstreams_list'] ), true ); ?> name="options[network_webstream][<?php echo esc_attr( $blog['blog_id'] );?>]">
+			<?php if ( is_array( $options['ga4_webstreams_list'] ) && ! empty( $options['ga4_webstreams_list'] ) ) : ?>
 			<?php $temp_id = $blog['blog_id']; ?>
+				<option value="" <?php selected( '', isset( $options['network_webstream']->$temp_id ) ? $options['network_webstream']->$temp_id : '' ); ?>><?php esc_html_e( '— Disabled —', 'analytics-insights' ); ?></option>
 			<?php foreach ( $options['ga4_webstreams_list'] as $items ) : ?>
 			<?php if ( $items[2] ) : ?>
 				<option value="<?php echo esc_attr( $items[1] ); ?>" <?php selected( $items[1], isset( $options['network_webstream']->$temp_id ) ? $options['network_webstream']->$temp_id : '');?> title="<?php _e( "Stream Name:", 'analytics-insights' ); ?> <?php echo esc_attr( $items[0] ); ?>">
@@ -1243,24 +1296,18 @@ final class AIWP_Settings {
 	<?php endforeach; ?>
 	<?php self::html_section_delimiter(); ?>
 	<?php self::html_switch_button('options[superadmin_tracking]', 1, 'superadmin_tracking', $options['superadmin_tracking'], __( "exclude Super Admin tracking for the entire network", 'analytics-insights'), false, false ); ?>
-	<?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2" class="submit">
-			<input type="submit" name="Submit" class="button button-primary" value="<?php _e('Save Changes', 'analytics-insights' ) ?>" />
-		</td>
-	</tr>
-	<?php else : ?>
-	<?php self::html_section_delimiter(); ?>
-	<tr>
-		<td colspan="2">
-	  <?php $auth = $aiwp->gapi_controller->createAuthUrl();?>
-			<a class="button button-secondary" href="<?php echo esc_url( $auth ); ?>"><?php esc_html_e( "Authorize Plugin", 'analytics-insights' ); ?></a>
-			<button type="submit" name="Clear" class="button button-secondary"><?php _e( "Clear Cache", 'analytics-insights' ); ?></button>
-		</td>
-	</tr>
-	<?php endif; ?>
-	<?php self::html_section_delimiter(); ?>
 </table>
+<div class="aiwp-card-footer">
+	<input type="submit" name="Submit" class="button button-primary" value="<?php esc_attr_e( 'Save Changes', 'analytics-insights' ); ?>" />
+</div>
+	<?php else : ?>
+</table>
+<div class="aiwp-card-footer">
+	<?php $auth = $aiwp->gapi_controller->createAuthUrl(); ?>
+	<a class="button button-primary" href="<?php echo esc_url( $auth ); ?>"><?php esc_html_e( 'Authorize Plugin', 'analytics-insights' ); ?></a>
+	<button type="submit" name="Clear" formnovalidate="formnovalidate" class="button button-secondary"><?php esc_html_e( 'Clear Cache', 'analytics-insights' ); ?></button>
+</div>
+	<?php endif; ?>
 <?php self::html_form_end(); ?>
 <?php AIWP_Tools::load_view( 'admin/views/settings-sidebar.php', array() ); ?>
 <?php return; ?>

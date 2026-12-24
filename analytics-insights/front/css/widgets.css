@@ -1,75 +1,210 @@
 /**
- * Author: Alin Marcu 
+ * Author: Alin Marcu
  * Author URI: https://deconf.com
- * Copyright 2013 Alin Marcu 
+ * Copyright 2013 Alin Marcu
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  */
-#aiwp {
-	font-family: 'Open Sans', sans-serif;
+
+#aiwp-widget,
+.aiwp-front-widget {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	padding: 12px;
+	margin-top: 6px;
+	box-sizing: border-box;
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+	color: #0f172a;
 }
 
-#aiwp-searches td {
-	line-height: 1.5em;
-	padding: 2px;
-	font-size: 1em;
-}
-
-#aiwp-searches {
-	line-height: 10px;
-	margin-top: 15px;
-}
-
-#aiwp-visits {
-	height: 200px;
-	margin-top: 15px;
-}
-
-#aiwp-content {
+#aiwp-widgetchart,
+.aiwp-front-widgetchart {
 	width: 100%;
+	height: 190px;
 }
 
-#aiwp-title {
-	text-transform: uppercase;
+#aiwp-widgetchart:empty,
+.aiwp-front-widgetchart:empty {
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	background-color: #f8fafc;
+	background-image: url('data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20400%20180%22%20preserveAspectRatio=%22none%22%3E%20%3Cline%20x1=%220%22%20y1=%2236%22%20x2=%22400%22%20y2=%2236%22%20stroke=%22%23eef2f6%22%20stroke-width=%221%22/%3E%20%3Cline%20x1=%220%22%20y1=%2284%22%20x2=%22400%22%20y2=%2284%22%20stroke=%22%23eef2f6%22%20stroke-width=%221%22/%3E%20%3Cline%20x1=%220%22%20y1=%22132%22%20x2=%22400%22%20y2=%22132%22%20stroke=%22%23eef2f6%22%20stroke-width=%221%22/%3E%20%3Cpath%20d=%22M0,138%20C48,102%2082,126%20132,114%20C178,103%20206,46%20248,48%20C290,50%20322,106%20362,88%20C380,80%20392,66%20400,58%20L400,180%20L0,180%20Z%22%20fill=%22%23e2e8f0%22%20fill-opacity=%220.55%22/%3E%20%3Cpath%20d=%22M0,138%20C48,102%2082,126%20132,114%20C178,103%20206,46%20248,48%20C290,50%20322,106%20362,88%20C380,80%20392,66%20400,58%22%20fill=%22none%22%20stroke=%22%23cbd5e1%22%20stroke-width=%222%22%20stroke-opacity=%220.7%22/%3E%20%3C/svg%3E');
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
+	box-sizing: border-box;
+	position: relative;
+	overflow: hidden;
+}
+
+#aiwp-widgetchart:empty::after,
+.aiwp-front-widgetchart:empty::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(255, 255, 255, 0) 100%);
+	transform: translateX(-100%);
+	animation: aiwp-front-sweep 1.5s ease-in-out infinite;
+	pointer-events: none;
+}
+
+.aiwp-front-widgettotals .aiwp-card-value.aiwp-val-loading {
+	color: transparent !important;
+	position: relative;
+	user-select: none;
+}
+
+.aiwp-front-widgettotals .aiwp-card-value.aiwp-val-loading::before {
+	content: "";
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 58px;
+	max-width: 70%;
+	height: 13px;
+	transform: translate(-50%, -50%);
+	border-radius: 4px;
+	background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+	background-size: 200% 100%;
+	animation: aiwp-front-pill 1.4s ease-in-out infinite;
+}
+
+@keyframes aiwp-front-sweep {
+	100% {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes aiwp-front-pill {
+	0% {
+		background-position: 200% 0;
+	}
+	100% {
+		background-position: -200% 0;
+	}
+}
+
+#aiwp-widget .google-visualization-tooltip,
+.aiwp-front-widget .google-visualization-tooltip {
+	border: 1px solid #cbd5e1 !important;
+	border-radius: 5px !important;
+	background-color: #ffffff !important;
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1) !important;
+	padding: 3px 7px !important;
+	margin: 0 !important;
+	width: auto !important;
+	color: #1e293b !important;
+	font-size: 11px !important;
+	line-height: 1.3 !important;
+	white-space: nowrap !important;
+}
+
+#aiwp-widget .google-visualization-tooltip-item-list,
+.aiwp-front-widget .google-visualization-tooltip-item-list {
+	margin: 0 !important;
+	padding: 0 !important;
+	list-style: none !important;
+}
+
+#aiwp-widget .google-visualization-tooltip-item,
+.aiwp-front-widget .google-visualization-tooltip-item {
+	margin: 1px 0 !important;
+	padding: 0 !important;
+	font-size: 11px !important;
+	line-height: 1.3 !important;
+}
+
+#aiwp-widgettotals,
+.aiwp-front-widgettotals {
+	width: 100%;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+	gap: 8px;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+#aiwp-widgetchart + #aiwp-widgettotals,
+.aiwp-front-widgetchart + .aiwp-front-widgettotals {
+	margin-top: 10px;
+}
+
+#aiwp-widgettotals .aiwp-card,
+.aiwp-front-widgettotals .aiwp-card {
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 6px;
+	padding: 5px 8px 6px 8px;
+	text-align: center;
+	box-sizing: border-box;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#aiwp-widgettotals .aiwp-card:hover,
+.aiwp-front-widgettotals .aiwp-card:hover {
+	border-color: #cbd5e1;
+	box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+}
+
+#aiwp-widgettotals .aiwp-card-label,
+.aiwp-front-widgettotals .aiwp-card-label {
+	display: block;
+	font-size: 11px;
+	font-weight: 500;
+	color: #64748b;
+	line-height: 1.3;
+	margin: 0 0 3px 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#aiwp-widgettotals .aiwp-card-value,
+.aiwp-front-widgettotals .aiwp-card-value {
+	display: block;
+	font-size: 15px;
 	font-weight: 600;
-	font-size: 14px;
-	padding-bottom: 2px;
+	color: #0f172a;
+	line-height: 1.3;
+	margin: 0;
+	font-variant-numeric: tabular-nums;
 }
 
-#aiwp-widget {
-	padding: 0 5px;
+.aiwp-widget-error {
+	background-color: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	height: auto !important;
+	padding: 24px 12px;
+	color: #475569;
+	font-size: 12.5px;
+	text-align: center;
 }
 
-#aiwp-widgetchart {
+.aiwp-widget-credits {
+	text-align: right;
 	width: 100%;
-}
-
-#aiwp-widgettotals {
-	margin: 0 0 10px 0;
-	width: 100%;
-	display: table;
+	font-size: 11px;
+	color: #64748b;
 	clear: both;
+	margin-top: 6px;
 }
 
-#aiwp-widgettotals .aiwp-left {
-	padding: 10px 0 0 0;
-	width: 45%;
-	float: left;
-	font-weight: 600;
+.aiwp-widget-credits a {
+	color: #1d7cf7;
+	text-decoration: none;
+	font-weight: 500;
 }
 
-#aiwp-progressbar {
-	width: 100%;
-	height: 3px;
-	margin: 3px 0;
-}
-
-#aiwp-widgettotals .aiwp-right {
-	padding: 10px 0 0 0;
-	float: left;
-	font-style: italic;
+.aiwp-widget-credits a:hover {
+	text-decoration: underline;
 }
 
 .widget_aiwp-frontwidget-report h2.widget-title {
-	margin-bottom: 0px;
+	margin-bottom: 6px;
 }

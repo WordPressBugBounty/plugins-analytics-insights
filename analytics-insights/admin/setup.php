@@ -48,11 +48,11 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 		 */
 		public function network_menu() {
 			global $wp_version;
-			if ( current_user_can( 'manage_network' ) ) {
+			if ( current_user_can( 'manage_network_options' ) ) {
 				include ( AIWP_DIR . 'admin/settings.php' );
-				add_menu_page( __( "Analytics Insights", 'analytics-insights' ), "Analytics Insights", 'manage_network', 'aiwp_settings', array( 'AIWP_Settings', 'general_settings_network' ), version_compare( $wp_version, '3.8.0', '>=' ) ? 'dashicons-chart-area' : AIWP_URL . 'admin/images/aiwp-icon.png' );
-				add_submenu_page( 'aiwp_settings', __( "General Settings", 'analytics-insights' ), __( "General Settings", 'analytics-insights' ), 'manage_network', 'aiwp_settings', array( 'AIWP_Settings', 'general_settings_network' ) );
-				add_submenu_page( 'aiwp_settings', __( "Errors & Debug", 'analytics-insights' ), __( "Errors & Debug", 'analytics-insights' ), 'manage_network', 'aiwp_errors_debugging', array( 'AIWP_Settings', 'errors_debugging' ) );
+				add_menu_page( __( "Analytics Insights", 'analytics-insights' ), "Analytics Insights", 'manage_network_options', 'aiwp_settings', array( 'AIWP_Settings', 'general_settings_network' ), version_compare( $wp_version, '3.8.0', '>=' ) ? 'dashicons-chart-area' : AIWP_URL . 'admin/images/aiwp-icon.png' );
+				add_submenu_page( 'aiwp_settings', __( "General Settings", 'analytics-insights' ), __( "General Settings", 'analytics-insights' ), 'manage_network_options', 'aiwp_settings', array( 'AIWP_Settings', 'general_settings_network' ) );
+				add_submenu_page( 'aiwp_settings', __( "Errors & Debug", 'analytics-insights' ), __( "Errors & Debug", 'analytics-insights' ), 'manage_network_options', 'aiwp_errors_debugging', array( 'AIWP_Settings', 'errors_debugging' ) );
 			}
 		}
 
@@ -70,26 +70,19 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 				$new_hook = $hook;
 			}
 			/*
-			 * AIWP main stylesheet
+			 * AIWP UI (Error Indicator Bubble for Admins)
 			 */
-			wp_enqueue_style( 'aiwp', AIWP_URL . 'admin/css/aiwp' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
-			/*
-			 * AIWP UI
-			 */
-			if ( AIWP_Tools::get_cache( 'api_errors' ) ) {
-				$ed_bubble = '!';
-			} else {
-				$ed_bubble = '';
+			if ( ( current_user_can( 'manage_options' ) || current_user_can( 'manage_network_options' ) ) && AIWP_Tools::get_cache( 'api_errors' ) ) {
+				wp_enqueue_script( 'aiwp-backend-ui', plugins_url( 'js/ui' . AIWP_Tools::script_debug_suffix() . '.js', __FILE__ ), array( 'jquery' ), AIWP_CURRENT_VERSION, true );
+				/* @formatter:off */
+				wp_localize_script( 'aiwp-backend-ui', 'aiwp_ui_data', array(
+					'ajaxurl' => admin_url( 'admin-ajax.php' ),
+					'security' => wp_create_nonce( 'aiwp_dismiss_notices' ),
+					'ed_bubble' => '!',
+				)
+				);
+				/* @formatter:on */
 			}
-			wp_enqueue_script( 'aiwp-backend-ui', plugins_url( 'js/ui' . AIWP_Tools::script_debug_suffix() . '.js', __FILE__ ), array( 'jquery' ), AIWP_CURRENT_VERSION, true );
-			/* @formatter:off */
-			wp_localize_script( 'aiwp-backend-ui', 'aiwp_ui_data', array(
-				'ajaxurl' => admin_url( 'admin-ajax.php' ),
-				'security' => wp_create_nonce( 'aiwp_dismiss_notices' ),
-				'ed_bubble' => $ed_bubble,
-			)
-			);
-		/* @formatter:on */
 			if ( $this->aiwp->config->options['switch_profile'] && count( $this->aiwp->config->options['ga4_webstreams_list'] ) > 1 ) {
 				$views = array();
 				foreach ( $this->aiwp->config->options['ga4_webstreams_list'] as $items ) {
@@ -117,14 +110,12 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 					} else {
 						$region = false;
 					}
-					wp_enqueue_style( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
 					wp_enqueue_style( 'aiwp-backend-item-reports', AIWP_URL . 'admin/css/admin-widgets' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
 					wp_register_style( 'jquery-ui-tooltip-html', AIWP_URL . 'common/realtime/jquery.ui.tooltip.html' . AIWP_Tools::script_debug_suffix() . '.css' );
 					wp_enqueue_style( 'jquery-ui-tooltip-html' );
 					wp_register_script( 'jquery-ui-tooltip-html', AIWP_URL . 'common/realtime/jquery.ui.tooltip.html' . AIWP_Tools::script_debug_suffix() . '.js' );
 					wp_register_script( 'googlecharts', 'https://www.gstatic.com/charts/loader.js', array(), null );
-					wp_enqueue_script( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.js', array( 'jquery' ), AIWP_CURRENT_VERSION );
-					wp_enqueue_script( 'aiwp-backend-dashboard-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'jquery', 'googlecharts', 'aiwp-nprogress', 'jquery-ui-tooltip', 'jquery-ui-core', 'jquery-ui-position', 'jquery-ui-tooltip-html' ), AIWP_CURRENT_VERSION, true );
+					wp_enqueue_script( 'aiwp-backend-dashboard-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'jquery', 'googlecharts', 'jquery-ui-tooltip', 'jquery-ui-core', 'jquery-ui-position', 'jquery-ui-tooltip-html' ), AIWP_CURRENT_VERSION, true );
 					/* @formatter:off */
 
 					$datelist = array(
@@ -173,7 +164,7 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 							__( "Error:", 'analytics-insights' ),
 							__( "Processing data, please check again in a few hours", 'analytics-insights' ),
 							__( "report generated by", 'analytics-insights' ), //14
-							__( "This plugin needs an authorization:", 'analytics-insights' ) . ' <a href="' . menu_page_url( 'aiwp_settings', false ) . '">' . __( "authorize the plugin", 'analytics-insights' ) . '</a>.',
+							__( "This plugin needs an authorization:", 'analytics-insights' ) . ' <a href="' . esc_url( menu_page_url( 'aiwp_settings', false ) ) . '">' . __( "authorize the plugin", 'analytics-insights' ) . '</a>.',
 							__( "Browser", 'analytics-insights' ), //16
 							__( "Operating System", 'analytics-insights' ),
 							__( "Screen Resolution", 'analytics-insights' ),
@@ -202,6 +193,7 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 						'language' => get_bloginfo( 'language' ),
 						'viewList' => $views,
 						'scope' => 'admin-widgets',
+						'hasDashicons' => (bool) wp_style_is( 'dashicons', 'registered' ),
 					)
 
 					);
@@ -225,12 +217,9 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 					} else {
 						$region = false;
 					}
-					wp_enqueue_style( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
 					wp_enqueue_style( 'aiwp-backend-item-reports', AIWP_URL . 'admin/css/item-reports' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
-					wp_enqueue_style( "wp-jquery-ui-dialog" );
 					wp_register_script( 'googlecharts', 'https://www.gstatic.com/charts/loader.js', array(), null );
-					wp_enqueue_script( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.js', array( 'jquery' ), AIWP_CURRENT_VERSION );
-					wp_enqueue_script( 'aiwp-backend-item-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'aiwp-nprogress', 'googlecharts', 'jquery', 'jquery-ui-dialog' ), AIWP_CURRENT_VERSION, true );
+					wp_enqueue_script( 'aiwp-backend-item-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'googlecharts', 'jquery' ), AIWP_CURRENT_VERSION, true );
 					/* @formatter:off */
 					wp_localize_script( 'aiwp-backend-item-reports', 'aiwpItemData', array(
 						'ajaxurl' => admin_url( 'admin-ajax.php' ),
@@ -261,19 +250,19 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 							__( "A JavaScript Error is blocking plugin resources!", 'analytics-insights' ), //0
 							__( "Traffic Mediums", 'analytics-insights' ),
 							__( "Visitor Type", 'analytics-insights' ),
-							__( "Language", 'analytics-insights' ),
 							__( "Search Engines", 'analytics-insights' ),
+							__( "Language", 'analytics-insights' ),
 							__( "Sessions", 'analytics-insights' ),
 							__( "Users", 'analytics-insights' ),
 							__( "Page Views", 'analytics-insights' ),
 							__( "Bounce Rate", 'analytics-insights' ),
-							__( "Organic Search", 'analytics-insights' ),
+							__( "Session Duration", 'analytics-insights' ),
 							__( "Pages/Session", 'analytics-insights' ),
 							__( "Invalid response", 'analytics-insights' ),
 							__( "Error:", 'analytics-insights' ),
 							__( "Processing data, please check again in a few hours", 'analytics-insights' ),
 							__( "report generated by", 'analytics-insights' ), //14
-							__( "This plugin needs an authorization:", 'analytics-insights' ) . ' <a href="' . menu_page_url( 'aiwp_settings', false ) . '">' . __( "authorize the plugin", 'analytics-insights' ) . '</a>.',
+							__( "This plugin needs an authorization:", 'analytics-insights' ) . ' <a href="' . esc_url( menu_page_url( 'aiwp_settings', false ) ) . '">' . __( "authorize the plugin", 'analytics-insights' ) . '</a>.',
 							__( "Browser", 'analytics-insights' ), //16
 							__( "Operating System", 'analytics-insights' ),
 							__( "Screen Resolution", 'analytics-insights' ),
@@ -286,7 +275,7 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 							__( "Future Use", 'analytics-insights' ), //25
 							__( "Organic Search", 'analytics-insights' ),
 							__( "Engaged Sessions", 'analytics-insights' ),
-							__( "Exit Rate", 'analytics-insights' ),
+							__( "Total Engagement", 'analytics-insights' ),
 							__( "", 'analytics-insights' ),
 							__( "", 'analytics-insights' ),
 							__( "Search ...", 'analytics-insights' ), //31
@@ -297,6 +286,7 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 						'language' => get_bloginfo( 'language' ),
 						'viewList' => false,
 						'scope' => 'admin-item',
+						'hasDashicons' => (bool) wp_style_is( 'dashicons', 'registered' ),
 						)
 					);
 					/* @formatter:on */
@@ -306,7 +296,8 @@ if ( ! class_exists( 'AIWP_Backend_Setup' ) ) {
 			 * Settings Styles & Scripts
 			 */
 			$settings_hooks = array( '_page_aiwp_settings', '_page_aiwp_backend_settings', '_page_aiwp_frontend_settings', '_page_aiwp_tracking_settings', '_page_aiwp_errors_debugging' );
-			if ( in_array( $new_hook, $settings_hooks ) ) {
+			if ( in_array( $new_hook, $settings_hooks, true ) ) {
+				wp_enqueue_style( 'aiwp', AIWP_URL . 'admin/css/aiwp' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
 				wp_enqueue_style( 'wp-color-picker' );
 				wp_enqueue_script( 'wp-color-picker' );
 				wp_enqueue_script( 'wp-color-picker-script-handle', plugins_url( 'js/wp-color-picker-script' . AIWP_Tools::script_debug_suffix() . '.js', __FILE__ ), array( 'wp-color-picker' ), AIWP_CURRENT_VERSION, true );

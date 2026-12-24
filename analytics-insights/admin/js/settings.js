@@ -26,6 +26,18 @@ jQuery( document ).ready( function () {
 		return /^[a-z0-9_]+$/i.test( candidate ) ? candidate : null;
 	}
 
+	if ( window.location.href.indexOf( "page=aiwp_settings" ) !== -1 && window.history && typeof window.history.replaceState === "function" && ( window.location.search.indexOf( "code=" ) !== -1 || window.location.search.indexOf( "state=" ) !== -1 ) ) {
+		var rawParams = window.location.search.replace( /^\?/, "" ).split( "&" );
+		var keptParams = [];
+		for ( var i = 0; i < rawParams.length; i++ ) {
+			if ( rawParams[ i ] && ! /^(code|aiwp_access_code|state|scope)=/i.test( rawParams[ i ] ) ) {
+				keptParams.push( rawParams[ i ] );
+			}
+		}
+		var cleanHref = window.location.pathname + ( keptParams.length ? "?" + keptParams.join( "&" ) : "" ) + window.location.hash;
+		window.history.replaceState( null, document.title, cleanHref );
+	}
+
 	if ( window.location.href.indexOf( "page=aiwp_" ) !== -1 ) {
 		var ident = 'basic';
 		var fromHash = aiwpExtractTabId( window.location.hash );
@@ -65,6 +77,12 @@ jQuery( document ).ready( function () {
 		}
 	} );
 
-	jQuery( '#aiwp-autodismiss' ).delay( 2000 ).fadeOut( 'slow' );
+	jQuery( '.aiwp-role-chip input[type="checkbox"]' ).on( 'change', function () {
+		jQuery( this ).closest( '.aiwp-role-chip' ).toggleClass( 'is-checked', this.checked );
 	} );
+
+	jQuery( '#aiwp-autodismiss, #aiwp-action' ).delay( 2500 ).fadeTo( 350, 0, function () {
+		jQuery( this ).slideUp( 180 );
+	} );
+} );
 	

@@ -28,7 +28,7 @@ if ( ! class_exists( 'AIWP_Frontend_Setup' ) ) {
 		 *            $hook
 		 */
 		public function load_styles_scripts() {
-			if ( AIWP_Tools::is_amp() ){
+			if ( ! AIWP_Tools::can_view_frontend_item_report() ) {
 				return;
 			}
 			$lang = get_bloginfo( 'language' );
@@ -38,8 +38,9 @@ if ( ! class_exists( 'AIWP_Frontend_Setup' ) ) {
 			 * Item reports Styles & Scripts
 			 */
 			if ( AIWP_Tools::check_roles( $this->aiwp->config->options['access_front'] ) && $this->aiwp->config->options['frontend_item_reports'] ) {
-				wp_enqueue_style( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
-				wp_enqueue_style( 'aiwp-frontend-item-reports', AIWP_URL . 'front/css/item-reports' . AIWP_Tools::script_debug_suffix() . '.css', null, AIWP_CURRENT_VERSION );
+				$has_dashicons = wp_style_is( 'dashicons', 'registered' );
+				$style_deps = $has_dashicons ? array( 'dashicons' ) : null;
+				wp_enqueue_style( 'aiwp-frontend-item-reports', AIWP_URL . 'front/css/item-reports' . AIWP_Tools::script_debug_suffix() . '.css', $style_deps, AIWP_CURRENT_VERSION );
 				$country_codes = AIWP_Tools::get_countrycodes();
 				$country_codes = array_flip($country_codes);
 				if ( 'None' !== $this->aiwp->config->options['ga_target_geomap'] && isset( $country_codes[$this->aiwp->config->options['ga_target_geomap']] ) ) {
@@ -47,10 +48,9 @@ if ( ! class_exists( 'AIWP_Frontend_Setup' ) ) {
 				} else {
 					$region = false;
 				}
-				wp_enqueue_style( "wp-jquery-ui-dialog" );
 				wp_register_script( 'googlecharts', 'https://www.gstatic.com/charts/loader.js', array(), null );
-				wp_enqueue_script( 'aiwp-nprogress', AIWP_URL . 'common/nprogress/nprogress' . AIWP_Tools::script_debug_suffix() . '.js', array( 'jquery' ), AIWP_CURRENT_VERSION );
-				wp_enqueue_script( 'aiwp-frontend-item-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'aiwp-nprogress', 'googlecharts', 'jquery', 'jquery-ui-dialog' ), AIWP_CURRENT_VERSION, true );
+				wp_enqueue_script( 'aiwp-frontend-item-reports', AIWP_URL . 'common/js/reports' . AIWP_Tools::script_debug_suffix() . '.js', array( 'googlecharts', 'jquery' ), AIWP_CURRENT_VERSION, true );
+				$clean_uri = AIWP_Tools::get_frontend_report_uri();
 				/* @formatter:off */
 				wp_localize_script( 'aiwp-frontend-item-reports', 'aiwpItemData', array(
 					'ajaxurl' => admin_url( 'admin-ajax.php' ),
@@ -108,15 +108,18 @@ if ( ! class_exists( 'AIWP_Frontend_Setup' ) ) {
 						 __( "Engaged Sessions", 'analytics-insights' ),
 						 __( "Total Engagement", 'analytics-insights' ),
 							__( "Precision: ", 'analytics-insights' ), //29
-						 __( "Search ...", 'analytics-insights' ),
+							__( "", 'analytics-insights' ), //30
+							__( "Search ...", 'analytics-insights' ), //31
 					),
 					'colorVariations' => AIWP_Tools::variations( sanitize_text_field($this->aiwp->config->options['theme_color'] ) ),
 					'region' => $region,
 					'mapsApiKey' => apply_filters( 'aiwp_maps_api_key', sanitize_text_field( $this->aiwp->config->options['maps_api_key'] ) ),
 					'language' => get_bloginfo( 'language' ),
-					'filter' => esc_url( $_SERVER["REQUEST_URI"] ),
+					'filter' => $clean_uri,
+					'filterSecurity' => wp_create_nonce( 'aiwp_front_uri_' . $clean_uri ),
 					'viewList' => false,
 					'scope' => 'front-item',
+					'hasDashicons' => (bool) $has_dashicons,
 				 )
 				);
 				/* @formatter:on */
